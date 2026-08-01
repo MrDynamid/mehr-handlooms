@@ -40,6 +40,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatINR as formatPrice } from "@/lib/format";
+import { AdminOverview } from "@/components/admin-overview";
+
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({
@@ -69,7 +71,16 @@ export const Route = createFileRoute("/_authenticated/admin")({
   ),
 });
 
-const ORDER_STATUSES = ["placed", "packed", "shipped", "delivered", "cancelled"] as const;
+const ORDER_STATUSES = [
+  "placed",
+  "confirmed",
+  "packed",
+  "shipped",
+  "out_for_delivery",
+  "delivered",
+  "cancelled",
+] as const;
+
 
 function Stat({
   icon: Icon,
@@ -190,8 +201,9 @@ function AdminPage() {
         <Stat icon={Mail} label="Subscribers" value={data.stats.subscribers} />
       </div>
 
-      <Tabs defaultValue="orders" className="mt-10">
+      <Tabs defaultValue="overview" className="mt-10">
         <TabsList className="flex flex-wrap">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="orders">Orders</TabsTrigger>
           <TabsTrigger value="products">Products</TabsTrigger>
           <TabsTrigger value="categories">Categories</TabsTrigger>
@@ -200,6 +212,17 @@ function AdminPage() {
           <TabsTrigger value="reviews">Reviews</TabsTrigger>
           <TabsTrigger value="subscribers">Newsletter</TabsTrigger>
         </TabsList>
+
+        {/* OVERVIEW */}
+        <TabsContent value="overview" className="mt-6">
+          <AdminOverview
+            orders={data.orders}
+            subscribers={data.subscribers}
+            products={data.products}
+          />
+        </TabsContent>
+
+
 
         {/* ORDERS */}
         <TabsContent value="orders" className="mt-6 space-y-3">
@@ -243,6 +266,7 @@ function AdminPage() {
                         id: order.id,
                         status: value,
                         tracking_number: order.tracking_number ?? "",
+                        courier: order.courier ?? "",
                       } as any)
                     }
                   >
@@ -252,7 +276,7 @@ function AdminPage() {
                     <SelectContent>
                       {ORDER_STATUSES.map((status) => (
                         <SelectItem key={status} value={status}>
-                          {status}
+                          {status.replace(/_/g, " ")}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -268,6 +292,7 @@ function AdminPage() {
                         status: order.status,
                         payment_status: value,
                         tracking_number: order.tracking_number ?? "",
+                        courier: order.courier ?? "",
                       } as any)
                     }
                   >
@@ -284,14 +309,15 @@ function AdminPage() {
                   </Select>
                 </div>
                 <form
-                  className="flex items-end gap-2"
+                  className="flex flex-wrap items-end gap-2"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    const value = new FormData(event.currentTarget).get("tracking") as string;
+                    const formData = new FormData(event.currentTarget);
                     orderM.mutate({
                       id: order.id,
                       status: order.status,
-                      tracking_number: value,
+                      tracking_number: (formData.get("tracking") as string) ?? "",
+                      courier: (formData.get("courier") as string) ?? "",
                     } as any);
                   }}
                 >
@@ -300,13 +326,23 @@ function AdminPage() {
                     <Input
                       name="tracking"
                       defaultValue={order.tracking_number ?? ""}
-                      className="w-52"
+                      className="w-44"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs">Courier</Label>
+                    <Input
+                      name="courier"
+                      placeholder="Bluedart, Delhivery…"
+                      defaultValue={order.courier ?? ""}
+                      className="w-44"
                     />
                   </div>
                   <Button type="submit" variant="outline">
                     Save
                   </Button>
                 </form>
+
                 <Button
                   variant="ghost"
                   className="text-destructive"
