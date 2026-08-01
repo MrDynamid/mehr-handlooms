@@ -84,23 +84,27 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "MEHR — Handloom Indian Womenswear" },
+      { title: "MEHR — Handloom Sarees, Lehengas & Kurta Sets" },
       {
         name: "description",
         content:
-          "Handloom sarees, lehengas, kurta sets and Anarkalis made in small runs by Indian karigars.",
+          "Shop handwoven Banarasi and Kanjivaram sarees, bridal lehengas, chikankari kurta sets and Anarkalis. Made in India, shipped free over ₹2,999.",
       },
       { name: "author", content: "MEHR Handloom" },
-      { property: "og:title", content: "MEHR — Handloom Indian Womenswear" },
+      { property: "og:title", content: "MEHR — Handloom Sarees, Lehengas & Kurta Sets" },
       {
         property: "og:description",
-        content: "Banarasi, Kanjivaram, Chikankari and bridal couture, made in India.",
+        content: "Shop handwoven Banarasi and Kanjivaram sarees, bridal lehengas, chikankari kurta sets and Anarkalis. Made in India, shipped free over ₹2,999.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "theme-color", content: "#fbf7ef" },
       { name: "robots", content: "index, follow, max-image-preview:large" },
       { property: "og:site_name", content: "MEHR" },
+      { name: "twitter:title", content: "MEHR — Handloom Sarees, Lehengas & Kurta Sets" },
+      { name: "twitter:description", content: "Shop handwoven Banarasi and Kanjivaram sarees, bridal lehengas, chikankari kurta sets and Anarkalis. Made in India, shipped free over ₹2,999." },
+      { property: "og:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/48e572be-0367-4893-8ff6-b2b2d1d19eeb" },
+      { name: "twitter:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/48e572be-0367-4893-8ff6-b2b2d1d19eeb" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },

@@ -18,10 +18,10 @@ export const Route = createFileRoute("/")({
         content:
           "Shop handwoven Banarasi and Kanjivaram sarees, bridal lehengas, chikankari kurta sets and Anarkalis. Made in India, shipped free over ₹2,999.",
       },
-      { property: "og:title", content: "MEHR — Handloom Indian Womenswear" },
+      { property: "og:title", content: "MEHR — Handloom Sarees, Lehengas & Kurta Sets" },
       {
         property: "og:description",
-        content: "Handwoven sarees, bridal lehengas and everyday kurta sets from Indian karigars.",
+        content: "Shop handwoven Banarasi and Kanjivaram sarees, bridal lehengas, chikankari kurta sets and Anarkalis. Made in India, shipped free over ₹2,999.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
