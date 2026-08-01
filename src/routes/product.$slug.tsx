@@ -53,6 +53,7 @@ export const Route = createFileRoute("/product/$slug")({
       : "Handloom Indian womenswear from MEHR.";
     const image = product?.images?.[0];
     const absolute = image?.startsWith("http") ? image : undefined;
+    const canonicalUrl = `https://mehr-handlooms.vercel.app/product/${params.slug}`;
     return {
       meta: [
         { title },
@@ -67,9 +68,9 @@ export const Route = createFileRoute("/product/$slug")({
               { name: "twitter:image", content: absolute },
             ]
           : []),
-        { property: "og:url", content: `/product/${params.slug}` },
+        { property: "og:url", content: canonicalUrl },
       ],
-      links: [{ rel: "canonical", href: `/product/${params.slug}` }],
+      links: [{ rel: "canonical", href: canonicalUrl }],
       scripts: product
         ? [
             {
@@ -83,8 +84,10 @@ export const Route = createFileRoute("/product/$slug")({
                 brand: { "@type": "Brand", name: "MEHR" },
                 offers: {
                   "@type": "Offer",
+                  url: canonicalUrl,
                   price: product.price,
                   priceCurrency: "INR",
+                  itemCondition: "https://schema.org/NewCondition",
                   availability:
                     product.stock > 0
                       ? "https://schema.org/InStock"

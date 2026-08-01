@@ -12,3 +12,11 @@ Allow: /
 
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /account
+Disallow: /checkout
+Disallow: /orders
+Disallow: /wishlist
+Disallow: /reset-password
+
+Sitemap: https://mehr-handlooms.vercel.app/sitemap.xml

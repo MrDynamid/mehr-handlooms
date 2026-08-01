@@ -7,6 +7,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Legend,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -20,13 +21,25 @@ import { formatINR } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 
 const SLICE_COLORS = [
-  "hsl(var(--primary))",
-  "hsl(var(--gold))",
-  "hsl(var(--muted-foreground))",
-  "hsl(var(--accent-foreground))",
-  "hsl(var(--secondary-foreground))",
-  "hsl(var(--destructive))",
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--muted-foreground)",
 ];
+
+/** Legible in both light and dark themes since it uses design tokens. */
+const TOOLTIP_STYLE: React.CSSProperties = {
+  fontSize: 12,
+  borderRadius: 8,
+  background: "var(--popover)",
+  border: "1px solid var(--border)",
+  color: "var(--popover-foreground)",
+  boxShadow: "var(--shadow-soft)",
+};
+const TOOLTIP_LABEL_STYLE: React.CSSProperties = { color: "var(--popover-foreground)" };
+const TOOLTIP_ITEM_STYLE: React.CSSProperties = { color: "var(--popover-foreground)" };
 
 /** Turns any row set into a downloadable CSV without a dependency. */
 export function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
@@ -71,11 +84,27 @@ function Metric({
   );
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Panel({
+  title,
+  isEmpty,
+  children,
+}: {
+  title: string;
+  isEmpty?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <div className="rounded-lg border border-border bg-card p-4">
       <h3 className="text-eyebrow text-muted-foreground">{title}</h3>
-      <div className="mt-4 h-[220px]">{children}</div>
+      <div className="mt-4 h-[220px]">
+        {isEmpty ? (
+          <div className="flex h-full items-center justify-center text-center text-sm text-muted-foreground">
+            No data in the last 30 days yet.
+          </div>
+        ) : (
+          children
+        )}
+      </div>
     </div>
   );
 }
@@ -131,26 +160,29 @@ export function AdminOverview({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Revenue trend">
+        <Panel title="Revenue trend" isEmpty={data.totals.orders === 0}>
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={daily} margin={{ left: -18, right: 6, top: 6 }}>
               <defs>
                 <linearGradient id="revFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
-                  <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0} />
+                  <stop offset="0%" stopColor="var(--primary)" stopOpacity={0.35} />
+                  <stop offset="100%" stopColor="var(--primary)" stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 10 }} interval={4} tickLine={false} />
               <YAxis tick={{ fontSize: 10 }} tickLine={false} axisLine={false} width={54} />
               <Tooltip
                 formatter={(value: number) => formatINR(value)}
-                contentStyle={{ fontSize: 12, borderRadius: 8 }}
+                contentStyle={TOOLTIP_STYLE}
+                labelStyle={TOOLTIP_LABEL_STYLE}
+                itemStyle={TOOLTIP_ITEM_STYLE}
+                cursor={{ stroke: "var(--border)" }}
               />
               <Area
                 type="monotone"
                 dataKey="revenue"
-                stroke="hsl(var(--primary))"
+                stroke="var(--primary)"
                 strokeWidth={2}
                 fill="url(#revFill)"
                 isAnimationActive={false}
@@ -159,7 +191,7 @@ export function AdminOverview({
           </ResponsiveContainer>
         </Panel>
 
-        <Panel title="Best sellers by revenue">
+        <Panel title="Best sellers by revenue" isEmpty={data.topProducts.length === 0}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data.topProducts} layout="vertical" margin={{ left: 12, right: 12 }}>
               <XAxis type="number" hide />
@@ -173,19 +205,22 @@ export function AdminOverview({
               />
               <Tooltip
                 formatter={(value: number) => formatINR(value)}
-                contentStyle={{ fontSize: 12, borderRadius: 8 }}
+                contentStyle={TOOLTIP_STYLE}
+                labelStyle={TOOLTIP_LABEL_STYLE}
+                itemStyle={TOOLTIP_ITEM_STYLE}
+                cursor={{ fill: "var(--muted)", opacity: 0.4 }}
               />
               <Bar
                 dataKey="revenue"
                 radius={[0, 4, 4, 0]}
-                fill="hsl(var(--gold))"
+                fill="var(--gold)"
                 isAnimationActive={false}
               />
             </BarChart>
           </ResponsiveContainer>
         </Panel>
 
-        <Panel title="Payment mix">
+        <Panel title="Payment mix" isEmpty={data.paymentMix.length === 0}>
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
@@ -196,27 +231,46 @@ export function AdminOverview({
                 outerRadius={80}
                 paddingAngle={2}
                 isAnimationActive={false}
+                stroke="var(--card)"
+                strokeWidth={2}
               >
                 {data.paymentMix.map((entry, index) => (
                   <Cell key={entry.name} fill={SLICE_COLORS[index % SLICE_COLORS.length]} />
                 ))}
               </Pie>
-              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+              <Legend
+                verticalAlign="bottom"
+                height={24}
+                iconType="circle"
+                wrapperStyle={{ fontSize: 11, color: "var(--muted-foreground)" }}
+              />
+              <Tooltip
+                formatter={(value: number, name: string) => [`${value} orders`, name]}
+                contentStyle={TOOLTIP_STYLE}
+                labelStyle={TOOLTIP_LABEL_STYLE}
+                itemStyle={TOOLTIP_ITEM_STYLE}
+              />
             </PieChart>
           </ResponsiveContainer>
         </Panel>
 
-        <Panel title="Orders by status">
+        <Panel title="Orders by status" isEmpty={data.statusBreakdown.length === 0}>
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data.statusBreakdown} margin={{ left: -22, right: 6 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis dataKey="name" tick={{ fontSize: 10 }} tickLine={false} />
               <YAxis allowDecimals={false} tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
-              <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+              <Tooltip
+                formatter={(value: number) => [`${value} orders`, "Orders"]}
+                contentStyle={TOOLTIP_STYLE}
+                labelStyle={TOOLTIP_LABEL_STYLE}
+                itemStyle={TOOLTIP_ITEM_STYLE}
+                cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+              />
               <Bar
                 dataKey="value"
                 radius={[4, 4, 0, 0]}
-                fill="hsl(var(--primary))"
+                fill="var(--primary)"
                 isAnimationActive={false}
               />
             </BarChart>

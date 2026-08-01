@@ -79,6 +79,45 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
   );
 }
 
+const SITE_URL = "https://mehr-handlooms.vercel.app";
+const OG_IMAGE =
+  "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/48e572be-0367-4893-8ff6-b2b2d1d19eeb";
+
+/** Rich results for search engines: an online store + site-wide search action. */
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "OnlineStore",
+      "@id": `${SITE_URL}/#store`,
+      name: "MEHR Handloom",
+      url: SITE_URL,
+      logo: `${SITE_URL}/favicon.ico`,
+      image: OG_IMAGE,
+      description:
+        "Handwoven Banarasi and Kanjivaram sarees, bridal lehengas, chikankari kurta sets and Anarkalis. Made in India.",
+      currenciesAccepted: "INR",
+      areaServed: "IN",
+      sameAs: [] as string[],
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      url: SITE_URL,
+      name: "MEHR",
+      publisher: { "@id": `${SITE_URL}/#store` },
+      potentialAction: {
+        "@type": "SearchAction",
+        target: {
+          "@type": "EntryPoint",
+          urlTemplate: `${SITE_URL}/shop?q={search_term_string}`,
+        },
+        "query-input": "required name=search_term_string",
+      },
+    },
+  ],
+};
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
@@ -97,14 +136,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         content: "Shop handwoven Banarasi and Kanjivaram sarees, bridal lehengas, chikankari kurta sets and Anarkalis. Made in India, shipped free over ₹2,999.",
       },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: SITE_URL },
+      { property: "og:locale", content: "en_IN" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "theme-color", content: "#fbf7ef" },
       { name: "robots", content: "index, follow, max-image-preview:large" },
       { property: "og:site_name", content: "MEHR" },
       { name: "twitter:title", content: "MEHR — Handloom Sarees, Lehengas & Kurta Sets" },
       { name: "twitter:description", content: "Shop handwoven Banarasi and Kanjivaram sarees, bridal lehengas, chikankari kurta sets and Anarkalis. Made in India, shipped free over ₹2,999." },
-      { property: "og:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/48e572be-0367-4893-8ff6-b2b2d1d19eeb" },
-      { name: "twitter:image", content: "https://storage.googleapis.com/gpt-engineer-file-uploads/attachments/og-images/48e572be-0367-4893-8ff6-b2b2d1d19eeb" },
+      { property: "og:image", content: OG_IMAGE },
+      { property: "og:image:alt", content: "MEHR handloom sarees and ethnic wear" },
+      { name: "twitter:image", content: OG_IMAGE },
+      { name: "twitter:image:alt", content: "MEHR handloom sarees and ethnic wear" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
@@ -118,6 +161,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "canonical", href: SITE_URL },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify(STRUCTURED_DATA),
+      },
     ],
   }),
   shellComponent: RootShell,
