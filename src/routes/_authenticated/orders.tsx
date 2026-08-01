@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronDown } from "lucide-react";
+import { CheckCircle2, ChevronDown } from "lucide-react";
+import { z } from "zod";
 import { toast } from "sonner";
+
 import { cancelOrder, getOrders } from "@/lib/account.functions";
 import { formatINR } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -21,6 +23,7 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 export const Route = createFileRoute("/_authenticated/orders")({
+  validateSearch: z.object({ placed: z.string().optional() }),
   head: () => ({
     meta: [
       { title: "Your orders | MEHR" },
@@ -29,6 +32,7 @@ export const Route = createFileRoute("/_authenticated/orders")({
       { property: "og:description", content: "Order history and tracking for your MEHR purchases." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: Orders,
@@ -38,12 +42,20 @@ function Orders() {
   const fetchOrders = useServerFn(getOrders);
   const cancel = useServerFn(cancelOrder);
   const queryClient = useQueryClient();
+  const { placed } = Route.useSearch();
   const { data, isPending } = useQuery({
     queryKey: ["orders"],
     queryFn: () => fetchOrders(),
     refetchInterval: 60_000,
   });
   const [openId, setOpenId] = useState<string | null>(null);
+
+  // Open the freshly placed order automatically so the confirmation is visible.
+  useEffect(() => {
+    if (!placed || !data) return;
+    const match = data.find((order) => order.order_number === placed);
+    if (match) setOpenId((current) => current ?? match.id);
+  }, [placed, data]);
 
   const cancelMutation = useMutation({
     mutationFn: (id: string) => cancel({ data: { id } }),
@@ -52,12 +64,26 @@ function Orders() {
       queryClient.invalidateQueries({ queryKey: ["order-tracking", id] });
       toast.success("Order cancelled.");
     },
-    onError: () => toast.error("Couldn't cancel this order."),
+    onError: (error) =>
+      toast.error(error instanceof Error ? error.message : "Couldn't cancel this order."),
   });
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
+      {placed ? (
+        <div className="mb-8 flex items-start gap-3 rounded-lg border border-primary/30 bg-secondary/60 p-5">
+          <CheckCircle2 width={20} height={20} strokeWidth={1.6} className="mt-0.5 text-primary" />
+          <div>
+            <p className="font-display text-xl">Thank you — your order is confirmed</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Order {placed} is being prepared at our atelier. You'll get an email as soon as it
+              ships, and you can follow every step below.
+            </p>
+          </div>
+        </div>
+      ) : null}
       <h1 className="font-display text-4xl">Your orders</h1>
+
       {isPending ? (
         <p className="mt-6 text-sm text-muted-foreground">Loading…</p>
       ) : (data?.length ?? 0) === 0 ? (

@@ -12,6 +12,41 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordStrength, describePasswordIssue } from "@/components/password-strength";
+
+const emailSchema = z.string().trim().email("Enter a valid email address.").max(255);
+
+/** Supabase auth errors are terse; map the common ones to something human. */
+function friendlyAuthError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const message = raw.toLowerCase();
+  if (message.includes("invalid login credentials")) {
+    return "That email and password don't match. Check them, or reset your password.";
+  }
+  if (message.includes("email not confirmed")) {
+    return "Please confirm your email first — check your inbox for the link.";
+  }
+  if (message.includes("user already registered") || message.includes("already been registered")) {
+    return "An account already exists with this email. Try signing in instead.";
+  }
+  if (message.includes("password should be at least")) {
+    return "Please choose a longer password (at least 8 characters).";
+  }
+  if (message.includes("pwned") || message.includes("compromised") || message.includes("leaked")) {
+    return "That password has appeared in a data breach. Please choose a different one.";
+  }
+  if (message.includes("rate limit") || message.includes("too many")) {
+    return "Too many attempts right now. Please wait a minute and try again.";
+  }
+  if (message.includes("unsupported provider")) {
+    return "Google sign-in isn't available right now. Use your email and password instead.";
+  }
+  if (message.includes("failed to fetch") || message.includes("network")) {
+    return "We couldn't reach the server. Check your connection and try again.";
+  }
+  return raw || "Something went wrong. Please try again.";
+}
+
 
 export const Route = createFileRoute("/auth")({
   validateSearch: z.object({ redirect: z.string().optional() }),
@@ -34,14 +69,18 @@ export const Route = createFileRoute("/auth")({
 function AuthPage() {
   const search = Route.useSearch() as { redirect?: string };
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [awaitingConfirm, setAwaitingConfirm] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
-  const target = search.redirect?.startsWith("/") ? search.redirect : "/account";
+  const target = search.redirect?.startsWith("/") && !search.redirect.startsWith("//")
+    ? search.redirect
+    : "/account";
 
   function describeCooldown(seconds: number) {
     const minutes = Math.ceil(seconds / 60);
@@ -50,26 +89,57 @@ function AuthPage() {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const parsedEmail = emailSchema.safeParse(email);
+    if (!parsedEmail.success) {
+      toast.error(parsedEmail.error.issues[0]?.message ?? "Enter a valid email address.");
+      return;
+    }
+    const cleanEmail = parsedEmail.data;
+
+    if (mode === "signup") {
+      const issue = describePasswordIssue(password);
+      if (issue) {
+        toast.error(issue);
+        return;
+      }
+      if (name.trim().length < 2) {
+        toast.error("Please tell us your name so we can address your orders.");
+        return;
+      }
+    }
+
     setBusy(true);
     try {
+      if (mode === "forgot") {
+        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+          redirectTo: `${window.location.origin}/reset-password`,
+        });
+        if (error) throw error;
+        setResetSent(true);
+        toast.success("If that email has an account, a reset link is on its way.");
+        setBusy(false);
+        return;
+      }
+
       if (mode === "signup") {
         const { data, error } = await supabase.auth.signUp({
-          email,
+          email: cleanEmail,
           password,
           options: {
-            data: { full_name: name },
+            data: { full_name: name.trim() },
             emailRedirectTo: `${window.location.origin}${target}`,
           },
         });
         if (error) throw error;
         if (!data.session) {
+          setAwaitingConfirm(true);
           toast.success("Almost there — check your email to confirm your account.");
           setBusy(false);
           return;
         }
         toast.success("Account created. Welcome to MEHR.");
       } else {
-        const gate = await checkSignInAllowed({ data: { email } });
+        const gate = await checkSignInAllowed({ data: { email: cleanEmail } });
         if (!gate.allowed) {
           setCooldown(gate.retryAfter);
           toast.error(
@@ -78,17 +148,45 @@ function AuthPage() {
           setBusy(false);
           return;
         }
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
         if (error) {
-          await recordSignInFailure({ data: { email } });
+          await recordSignInFailure({ data: { email: cleanEmail } });
+          if (error.message.toLowerCase().includes("email not confirmed")) {
+            setAwaitingConfirm(true);
+          }
           throw error;
         }
-        await clearSignInFailures({ data: { email } });
+        await clearSignInFailures({ data: { email: cleanEmail } });
         setCooldown(0);
       }
       navigate({ href: target, replace: true });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong.");
+      toast.error(friendlyAuthError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendConfirmation() {
+    const parsed = emailSchema.safeParse(email);
+    if (!parsed.success) {
+      toast.error("Enter your email first.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: "signup",
+        email: parsed.data,
+        options: { emailRedirectTo: `${window.location.origin}${target}` },
+      });
+      if (error) throw error;
+      toast.success("Confirmation email sent again.");
+    } catch (error) {
+      toast.error(friendlyAuthError(error));
     } finally {
       setBusy(false);
     }
@@ -105,37 +203,100 @@ function AuthPage() {
       if (result.redirected) return;
       navigate({ href: target });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Google sign-in failed.");
+      toast.error(friendlyAuthError(error));
     } finally {
       setBusy(false);
     }
   }
 
+  const heading =
+    mode === "signin" ? "Welcome back" : mode === "signup" ? "Create your account" : "Reset your password";
+  const blurb =
+    mode === "forgot"
+      ? "Enter the email you signed up with and we'll send a secure reset link."
+      : "Track orders, save pieces you love and check out in seconds.";
+
   return (
     <div className="mx-auto flex max-w-md flex-col px-4 py-16 sm:px-6">
-      <h1 className="font-display text-4xl">{mode === "signin" ? "Welcome back" : "Create your account"}</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Track orders, save pieces you love and check out in seconds.
-      </p>
+      <h1 className="font-display text-4xl">{heading}</h1>
+      <p className="mt-2 text-sm text-muted-foreground">{blurb}</p>
 
       <form className="mt-8 space-y-4" onSubmit={submit}>
         {mode === "signup" ? (
           <div className="space-y-1.5">
             <Label htmlFor="name">Full name</Label>
-            <Input id="name" required value={name} onChange={(e) => setName(e.target.value)} />
+            <Input
+              id="name"
+              autoComplete="name"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
           </div>
         ) : null}
         <div className="space-y-1.5">
           <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
         </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="password">Password</Label>
-          <Input id="password" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
-        </div>
+        {mode !== "forgot" ? (
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between">
+              <Label htmlFor="password">Password</Label>
+              {mode === "signin" ? (
+                <button
+                  type="button"
+                  className="link-underline text-xs text-muted-foreground"
+                  onClick={() => {
+                    setMode("forgot");
+                    setResetSent(false);
+                  }}
+                >
+                  Forgot password?
+                </button>
+              ) : null}
+            </div>
+            <Input
+              id="password"
+              type="password"
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              required
+              minLength={mode === "signup" ? 8 : 6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            {mode === "signup" ? <PasswordStrength value={password} /> : null}
+          </div>
+        ) : null}
         <Button type="submit" size="lg" className="w-full" disabled={busy}>
-          {mode === "signin" ? "Sign in" : "Create account"}
+          {busy
+            ? "Please wait…"
+            : mode === "signin"
+              ? "Sign in"
+              : mode === "signup"
+                ? "Create account"
+                : "Send reset link"}
         </Button>
+        {resetSent && mode === "forgot" ? (
+          <p className="text-xs text-muted-foreground" role="status">
+            Link sent. It expires in an hour — check your spam folder if it doesn't arrive.
+          </p>
+        ) : null}
+        {awaitingConfirm && mode !== "forgot" ? (
+          <p className="text-xs text-muted-foreground" role="status">
+            Didn't get the confirmation email?{" "}
+            <button type="button" className="link-underline" onClick={resendConfirmation}>
+              Send it again
+            </button>
+            .
+          </p>
+        ) : null}
         {cooldown > 0 && mode === "signin" ? (
           <p className="text-xs text-destructive" role="alert">
             For your security, sign-in is paused for {describeCooldown(cooldown)} after repeated
@@ -143,6 +304,7 @@ function AuthPage() {
           </p>
         ) : null}
       </form>
+
 
       <div className="my-6 flex items-center gap-4 text-[10px] tracking-[0.24em] text-muted-foreground uppercase">
         <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
@@ -177,10 +339,15 @@ function AuthPage() {
       <button
         type="button"
         className="link-underline mx-auto mt-6 text-xs text-muted-foreground"
-        onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
+        onClick={() => setMode(mode === "signup" ? "signin" : mode === "signin" ? "signup" : "signin")}
       >
-        {mode === "signin" ? "New here? Create an account" : "Already have an account? Sign in"}
+        {mode === "signin"
+          ? "New here? Create an account"
+          : mode === "signup"
+            ? "Already have an account? Sign in"
+            : "Remembered it? Back to sign in"}
       </button>
+
     </div>
   );
 }

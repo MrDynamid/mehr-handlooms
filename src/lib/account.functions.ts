@@ -70,6 +70,8 @@ export const placeOrder = createServerFn({ method: "POST" })
         coupon_code: z.string().max(40).optional().default(""),
         payment_method: z.enum(["upi", "card", "netbanking", "wallet", "cod"]),
         payment_channel: z.string().max(60).optional().default(""),
+        save_address: z.boolean().optional().default(true),
+
         items: z.array(cartItemSchema).min(1).max(40),
       })
       .parse(input),
@@ -102,6 +104,17 @@ export const placeOrder = createServerFn({ method: "POST" })
         quantity: item.quantity,
       };
     });
+
+    // Block the order before taking money when something sold out meanwhile.
+    const outOfStock = items.filter((item) => {
+      const product = bySlug.get(item.slug);
+      return !product || product.stock < item.quantity;
+    });
+    if (outOfStock.length > 0) {
+      throw new Error(
+        `${outOfStock.map((item) => item.name).join(", ")} just sold out. Please update your bag.`,
+      );
+    }
 
     const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const shipping = subtotal >= 2999 ? 0 : 149;
@@ -165,8 +178,85 @@ export const placeOrder = createServerFn({ method: "POST" })
       status: isCod ? "pending" : "captured",
     });
 
+    // Keep the shipping address on file so the next checkout is one tap.
+    if (data.save_address) {
+      const existing = await context.supabase
+        .from("addresses")
+        .select("id")
+        .eq("user_id", context.userId)
+        .eq("line1", data.line1)
+        .eq("pincode", data.pincode)
+        .maybeSingle();
+      if (!existing.data) {
+        await context.supabase.from("addresses").insert({
+          user_id: context.userId,
+          full_name: data.full_name,
+          phone: data.phone,
+          line1: data.line1,
+          line2: data.line2 || null,
+          city: data.city,
+          state: data.state,
+          pincode: data.pincode,
+          is_default: true,
+        });
+      }
+    }
+
+    // Decrement stock with the privileged client — customers cannot write to products.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await Promise.all(
+      items.map((item) => {
+        const product = bySlug.get(item.slug);
+        return supabaseAdmin
+          .from("products")
+          .update({ stock: Math.max(0, (product?.stock ?? 0) - item.quantity) })
+          .eq("slug", item.slug);
+      }),
+    );
+
     return order;
   });
+
+export const validateCoupon = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) =>
+    z.object({ code: z.string().trim().min(2).max(40), subtotal: z.number().int().min(0) }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { createPublicClient } = await import("./supabase-public.server");
+    const { data: coupon } = await createPublicClient()
+      .from("coupons")
+      .select("code, label, type, value, min_order")
+      .eq("code", data.code.toUpperCase())
+      .eq("active", true)
+      .maybeSingle();
+
+    if (!coupon) return { ok: false as const, reason: "That code isn't valid." };
+    if (data.subtotal < coupon.min_order) {
+      return {
+        ok: false as const,
+        reason: `Add ₹${(coupon.min_order - data.subtotal).toLocaleString("en-IN")} more to use ${coupon.code}.`,
+      };
+    }
+    const discount =
+      coupon.type === "percentage"
+        ? Math.round((data.subtotal * coupon.value) / 100)
+        : Math.min(coupon.value, data.subtotal);
+    return { ok: true as const, code: coupon.code, label: coupon.label, discount };
+  });
+
+export const getAddresses = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data } = await context.supabase
+      .from("addresses")
+      .select("*")
+      .eq("user_id", context.userId)
+      .order("is_default", { ascending: false })
+      .order("created_at", { ascending: false });
+    return data ?? [];
+  });
+
 
 export const getOrderTracking = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -215,11 +305,28 @@ export const cancelOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
+    const { data: current } = await context.supabase
+      .from("orders")
+      .select("status, status_history")
+      .eq("id", data.id)
+      .eq("user_id", context.userId)
+      .maybeSingle();
+
+    if (!current) throw new Error("We couldn't find that order.");
+    if (!["placed", "confirmed"].includes(current.status)) {
+      throw new Error(
+        current.status === "cancelled"
+          ? "This order is already cancelled."
+          : "This order has already shipped, so it can't be cancelled. Please use returns instead.",
+      );
+    }
+
+    const history = Array.isArray(current.status_history) ? current.status_history : [];
     const { error } = await context.supabase
       .from("orders")
       .update({
         status: "cancelled",
-        status_history: [{ status: "cancelled", at: new Date().toISOString() }],
+        status_history: [...history, { status: "cancelled", at: new Date().toISOString() }],
       })
       .eq("id", data.id)
       .eq("user_id", context.userId)
@@ -227,6 +334,7 @@ export const cancelOrder = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
 
 export const submitReview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

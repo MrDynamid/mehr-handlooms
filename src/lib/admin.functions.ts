@@ -257,9 +257,18 @@ export const updateOrder = createServerFn({ method: "POST" })
     z
       .object({
         id: z.string().uuid(),
-        status: z.enum(["placed", "packed", "shipped", "delivered", "cancelled"]),
+        status: z.enum([
+          "placed",
+          "confirmed",
+          "packed",
+          "shipped",
+          "out_for_delivery",
+          "delivered",
+          "cancelled",
+        ]),
         payment_status: z.enum(["pending", "paid", "refunded", "failed"]).optional(),
         tracking_number: z.string().max(80).optional().default(""),
+        courier: z.string().max(80).optional().default(""),
       })
       .parse(input),
   )
@@ -280,12 +289,84 @@ export const updateOrder = createServerFn({ method: "POST" })
         status: data.status,
         ...(data.payment_status ? { payment_status: data.payment_status } : {}),
         tracking_number: data.tracking_number || null,
+        courier: data.courier || null,
         status_history: [...history, { status: data.status, at: new Date().toISOString() }],
       })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+/** Rolls up the last 30 days for the admin overview charts. */
+export const getAdminAnalytics = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const supabase = await assertAdmin(context);
+    const since = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000);
+    since.setHours(0, 0, 0, 0);
+
+    const { data: orders, error } = await supabase
+      .from("orders")
+      .select("total, status, payment_method, items, created_at, user_id, city")
+      .gte("created_at", since.toISOString())
+      .order("created_at", { ascending: true });
+    if (error) throw new Error(error.message);
+
+    const rows = (orders ?? []).filter((order: any) => order.status !== "cancelled");
+
+    const byDay = new Map<string, { day: string; revenue: number; orders: number }>();
+    for (let i = 0; i < 30; i += 1) {
+      const date = new Date(since.getTime() + i * 24 * 60 * 60 * 1000);
+      const key = date.toISOString().slice(0, 10);
+      byDay.set(key, { day: key, revenue: 0, orders: 0 });
+    }
+    for (const order of rows) {
+      const key = String(order.created_at).slice(0, 10);
+      const bucket = byDay.get(key);
+      if (!bucket) continue;
+      bucket.revenue += order.total ?? 0;
+      bucket.orders += 1;
+    }
+
+    const productTally = new Map<string, { name: string; units: number; revenue: number }>();
+    for (const order of rows) {
+      for (const item of (order.items ?? []) as any[]) {
+        const entry = productTally.get(item.slug) ?? { name: item.name, units: 0, revenue: 0 };
+        entry.units += item.quantity ?? 0;
+        entry.revenue += (item.price ?? 0) * (item.quantity ?? 0);
+        productTally.set(item.slug, entry);
+      }
+    }
+
+    const tally = (key: "status" | "payment_method" | "city", source: any[]) => {
+      const map = new Map<string, number>();
+      for (const order of source) {
+        const value = String(order[key] ?? "unknown");
+        map.set(value, (map.get(value) ?? 0) + 1);
+      }
+      return [...map.entries()]
+        .map(([name, value]) => ({ name, value }))
+        .sort((a, b) => b.value - a.value);
+    };
+
+    const revenue = rows.reduce((sum: number, order: any) => sum + (order.total ?? 0), 0);
+    const customers = new Set(rows.map((order: any) => order.user_id));
+
+    return {
+      daily: [...byDay.values()],
+      topProducts: [...productTally.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 6),
+      statusBreakdown: tally("status", orders ?? []),
+      paymentMix: tally("payment_method", rows),
+      topCities: tally("city", rows).slice(0, 6),
+      totals: {
+        revenue,
+        orders: rows.length,
+        customers: customers.size,
+        aov: rows.length > 0 ? Math.round(revenue / rows.length) : 0,
+      },
+    };
+  });
+
 
 export const deleteOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
